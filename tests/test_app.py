@@ -117,3 +117,11 @@ def test_page_is_styled_and_labels_the_summary_source(backends):
     assert "<h2 class='page'>[PAGE] CheckoutApiHighErrorRate</h2>" in page
     assert "Runbook: runbooks/checkout-api-availability.md" in page
     assert page.count("<article>") == 1
+
+
+def test_api_error_message_does_not_change_the_outcome_label():
+    from triage.app import _outcome
+
+    # "capacity" contains "cap"; the API's message must not turn an error into "capped".
+    assert _outcome("API error 529: Overloaded, capacity exceeded") == "error"
+    assert _outcome("per-incident cost cap reached") == "capped"

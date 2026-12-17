@@ -6,6 +6,7 @@ import httpx2
 import pytest
 from conftest import FakeAnthropic, fake_response
 from triage.llm import (
+    ERROR_DETAIL_CHARS,
     FALLBACK_BETA,
     MAX_TOKENS,
     CostTracker,
@@ -83,6 +84,29 @@ def test_api_error():
     response = httpx2.Response(529, request=httpx2.Request("POST", "https://api.test"))
     error = anthropic.APIStatusError("overloaded", response=response, body=None)
     assert reason_for(summarizer(FakeAnthropic(error=error))) == "API error 529"
+
+
+def test_api_error_includes_the_api_message():
+    response = httpx2.Response(400, request=httpx2.Request("POST", "https://api.test"))
+    body = {
+        "type": "error",
+        "error": {
+            "type": "invalid_request_error",
+            "message": "output_config.format:\n  bad schema",
+        },
+    }
+    error = anthropic.APIStatusError("bad request", response=response, body=body)
+    reason = reason_for(summarizer(FakeAnthropic(error=error)))
+    assert reason == "API error 400: output_config.format: bad schema"
+
+
+def test_api_error_message_is_trimmed():
+    response = httpx2.Response(400, request=httpx2.Request("POST", "https://api.test"))
+    body = {"error": {"message": "x" * 500}}
+    error = anthropic.APIStatusError("bad request", response=response, body=body)
+    reason = reason_for(summarizer(FakeAnthropic(error=error)))
+    assert reason.startswith("API error 400: xxx")
+    assert len(reason) == len("API error 400: ") + ERROR_DETAIL_CHARS
 
 
 def test_refusal_is_charged_and_falls_back():

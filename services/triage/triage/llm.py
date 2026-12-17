@@ -19,6 +19,8 @@ MAX_TOKENS = 8000
 # Triage must be quick: low effort keeps thinking short so the reply fits the timeout.
 EFFORT = "low"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# The API's own error message goes into the fallback reason, cut to this length.
+ERROR_DETAIL_CHARS = 120
 
 # US dollars per million tokens: (input, output). Cache writes cost 1.25x input,
 # cache reads 0.1x input. Unknown models are priced as the most expensive listed here.
@@ -101,6 +103,23 @@ class CostTracker:
         self.today_usd += amount
 
 
+def _api_error_reason(exc: anthropic.APIStatusError) -> str:
+    """'API error 400: <the API's message>', so a fallback says why it happened."""
+    reason = f"API error {exc.status_code}"
+    body = getattr(exc, "body", None)
+    detail = ""
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and isinstance(error.get("message"), str):
+            detail = error["message"]
+    detail = " ".join(detail.split())
+    if not detail:
+        return reason
+    if len(detail) > ERROR_DETAIL_CHARS:
+        detail = detail[: ERROR_DETAIL_CHARS - 1].rstrip() + "…"
+    return f"{reason}: {detail}"
+
+
 class Summarizer:
     def __init__(
         self,
@@ -147,7 +166,7 @@ class Summarizer:
         except anthropic.RateLimitError as exc:
             raise ModelUnavailable("rate limited") from exc
         except anthropic.APIStatusError as exc:
-            raise ModelUnavailable(f"API error {exc.status_code}") from exc
+            raise ModelUnavailable(_api_error_reason(exc)) from exc
         except anthropic.APIConnectionError as exc:
             raise ModelUnavailable("cannot reach the API") from exc
         latency = time.monotonic() - started

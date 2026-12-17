@@ -138,6 +138,9 @@ class Triager:
 
 
 def _outcome(reason: str) -> str:
+    if reason.startswith("API error"):
+        # Checked first: the API's own message is appended and may contain any word.
+        return "error"
     if "no API key" in reason:
         return "no_key"
     if "timed out" in reason:
